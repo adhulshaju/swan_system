@@ -1,0 +1,13 @@
+# Core — always required
+flask>=2.0
+numpy>=1.24
+scikit-learn>=1.2
+nltk>=3.8
+
+# Optional — neural models (one-time download needed)
+# Uncomment to enable Sentence Transformers model:
+# sentence-transformers>=2.2
+
+# Uncomment to enable spaCy NER model:
+# spacy>=3.5
+# After installing spacy, run: python -m spacy download en_core_web_sm
