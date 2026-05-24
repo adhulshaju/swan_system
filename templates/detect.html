@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% block title %}SWAN — Detect{% endblock %}
+
+{% block content %}
+<div class="page-title">Detect watermark</div>
+<div class="page-sub">Paste any text — original, watermarked, or paraphrased — to check for an embedded SWAN watermark. Works even after heavy rewriting or paraphrasing.</div>
+
+<div style="display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start;">
+
+  <!-- LEFT -->
+  <div style="display:flex;flex-direction:column;gap:14px;">
+
+    <div class="card">
+      <div class="card-title">Suspected text</div>
+      <textarea id="det-text" rows="10" placeholder="Paste text to check — direct copy, paraphrase, or spoken version…"></textarea>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Secret key</div>
+      <input type="text" id="det-key" value="swan-secret-42">
+      <p style="font-size:11px;color:var(--text3);margin-top:5px;">Must match the key used when watermarking.</p>
+    </div>
+
+    <div id="fp-card" class="card" style="background:rgba(91,110,245,.06);border-color:rgba(91,110,245,.2);">
+      <div class="card-title" style="color:#8f9fff;">Fingerprint status</div>
+      <div id="fp-status" style="font-size:12px;color:var(--text2);">Watermark a paragraph first to enable deep detection.</div>
+    </div>
+
+    <button class="btn btn-primary" id="det-btn" onclick="runDetect()"
+      style="width:100%;justify-content:center;padding:12px;">
+      &#128270;&nbsp; Check for watermark
+    </button>
+
+    <!-- Layer guide -->
+    <div class="card" style="background:var(--bg3);">
+      <div class="card-title">6-layer detection</div>
+      <div style="display:flex;flex-direction:column;gap:9px;">
+        <div style="font-size:12px;color:var(--text2);">
+          <span style="color:var(--text);font-weight:500;">L1 SWAN Direct (28%)</span><br>
+          Exact synonym-position match — strongest signal.
+        </div>
+        <div style="font-size:12px;color:var(--text2);">
+          <span style="color:var(--text);font-weight:500;">L2 Concept Recall (18%)</span><br>
+          WordNet lemma bag — survives synonym substitution.
+        </div>
+        <div style="font-size:12px;color:var(--text2);">
+          <span style="color:var(--text);font-weight:500;">L3 N-gram Hash (17%)</span><br>
+          Char-trigrams — survives word-level synonym swap.
+        </div>
+        <div style="font-size:12px;color:var(--text2);">
+          <span style="color:var(--text);font-weight:500;">L4 TF-IDF Cosine (15%)</span><br>
+          Term vector — survives insertion, deletion, reorder.
+        </div>
+        <div style="font-size:12px;color:var(--text2);">
+          <span style="color:var(--text);font-weight:500;">L5 Structural (7%)</span><br>
+          Length + POS signature — coarse baseline.
+        </div>
+        <div style="font-size:12px;color:var(--text2);">
+          <span style="color:var(--text);font-weight:500;">L6 Topic Recall (15%)</span><br>
+          Semantic topic clusters — survives full paraphrase &amp; speaker rewrite.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div>
+    <div id="det-placeholder" style="display:flex;align-items:center;justify-content:center;
+         min-height:420px;background:var(--bg2);border:1px solid var(--border);
+         border-radius:var(--radius-lg);color:var(--text3);font-size:13px;
+         flex-direction:column;gap:8px;">
+      <svg width="32" height="32" viewBox="0 0 32 32" fill="none" style="opacity:.4">
+        <circle cx="14" cy="14" r="9" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M21 21l6 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      Detection results will appear here
+    </div>
+
+    <div id="det-results" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
+
+      <!-- Main verdict -->
+      <div id="verdict-box" class="verdict-box">
+        <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px;">
+          <div id="verdict-icon" style="font-size:32px;line-height:1;"></div>
+          <div style="flex:1;">
+            <div id="verdict-title" style="font-size:17px;font-weight:600;"></div>
+            <div id="verdict-sub"   style="font-size:12px;opacity:.75;margin-top:2px;"></div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:10px;opacity:.6;text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px;">Confidence</div>
+            <div id="verdict-conf" style="font-size:26px;font-weight:700;"></div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1);">
+          <span style="font-size:11px;opacity:.6;">Attack type detected:</span>
+          <span id="attack-type" class="badge badge-blue" style="font-size:11px;"></span>
+          <span id="fp-used-badge" style="margin-left:auto;"></span>
+        </div>
+      </div>
+
+      <!-- KEY SENTENCE CROSS-REFERENCE (most important new section) -->
+      <div id="crossref-card" class="card" style="display:none;border-color:rgba(91,110,245,.3);background:rgba(91,110,245,.05);">
+        <div class="card-title" style="color:#8f9fff;">Original key sentence (watermarked)</div>
+        <div id="crossref-orig" style="font-size:14px;line-height:1.75;color:var(--text);
+             background:rgba(91,110,245,.1);border:1px solid rgba(91,110,245,.25);
+             border-radius:var(--radius);padding:12px 14px;margin-bottom:12px;"></div>
+
+        <div class="card-title" style="color:#8f9fff;margin-top:4px;">Best matching sentence in suspected text</div>
+        <div id="crossref-match" style="font-size:14px;line-height:1.75;color:var(--text);
+             background:rgba(34,201,122,.06);border:1px solid rgba(34,201,122,.25);
+             border-radius:var(--radius);padding:12px 14px;"></div>
+
+        <div style="margin-top:10px;font-size:12px;color:var(--text3);">
+          ↑ These two sentences convey the same key idea — even though the wording is different, the watermark signature persists.
+        </div>
+      </div>
+
+      <!-- Layer breakdown -->
+      <div class="card" id="layer-card" style="display:none;">
+        <div class="card-title">Layer breakdown — best matching sentence</div>
+        <div id="layer-bars" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+
+      <!-- All sentences table -->
+      <div class="card">
+        <div class="card-title">All sentences checked</div>
+        <div id="det-rows"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+async function checkFPStatus() {
+  const key = document.getElementById('det-key').value.trim() || 'swan-secret-42';
+  try {
+    const r = await fetch('/api/fp_status?key=' + encodeURIComponent(key));
+    const d = await r.json();
+    document.getElementById('fp-status').innerHTML = d.has_fp
+      ? '<span style="color:var(--green);">✓ Fingerprint available — all 6 layers active</span>'
+      : '<span style="color:var(--yellow);">⚠ No fingerprint stored yet.<br>Go to <a href="/" style="color:var(--accent);">Watermark page</a> first for deep detection.</span>';
+  } catch(e) {}
+}
+
+async function runDetect() {
+  const text = document.getElementById('det-text').value.trim();
+  const key  = document.getElementById('det-key').value.trim() || 'swan-secret-42';
+  if (!text) { alert('Please enter text.'); return; }
+
+  const btn = document.getElementById('det-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>&nbsp; Checking…';
+
+  const data = await apiPost('/api/detect', { text, secret_key: key });
+
+  btn.disabled = false;
+  btn.innerHTML = '&#128270;&nbsp; Check for watermark';
+
+  if (data.error) { alert(data.error); return; }
+  renderDetect(data);
+}
+
+function layerColor(v) {
+  return v >= 0.55 ? 'var(--green)' : v >= 0.30 ? 'var(--yellow)' : 'var(--text3)';
+}
+
+function renderDetect(d) {
+  document.getElementById('det-placeholder').style.display = 'none';
+  const res = document.getElementById('det-results');
+  res.classList.remove('hidden');
+  res.style.display = 'flex';
+
+  const conf  = Math.round(d.max_confidence * 100);
+  const vconf = document.getElementById('verdict-conf');
+  vconf.textContent = conf + '%';
+  document.getElementById('attack-type').textContent = d.attack_type || 'unknown';
+
+  if (d.watermark_detected) {
+    document.getElementById('verdict-box').className  = 'verdict-box verdict-detected';
+    document.getElementById('verdict-icon').textContent = '✓';
+    document.getElementById('verdict-title').textContent = 'Watermark detected';
+    document.getElementById('verdict-sub').textContent   = 'The SWAN watermark signature was found in this text.';
+    vconf.style.color = 'var(--green)';
+  } else {
+    document.getElementById('verdict-box').className  = 'verdict-box verdict-not';
+    document.getElementById('verdict-icon').textContent = '✗';
+    document.getElementById('verdict-title').textContent = 'Watermark not found';
+    document.getElementById('verdict-sub').textContent   = 'No matching SWAN watermark signature was detected.';
+    vconf.style.color = 'var(--red)';
+  }
+
+  const fpBadge = document.getElementById('fp-used-badge');
+  fpBadge.innerHTML = d.fingerprint_used
+    ? '<span class="badge badge-green" style="font-size:10px;">6-layer deep detection</span>'
+    : '<span class="badge badge-yellow" style="font-size:10px;">L1 only — no fingerprint</span>';
+
+  // ── Cross-reference card (KEY new feature) ──────────────────────────────
+  const ccCard = document.getElementById('crossref-card');
+  if (d.matched_original_sentence && d.best_match) {
+    ccCard.style.display = 'block';
+    document.getElementById('crossref-orig').textContent  = d.matched_original_sentence;
+    const matchSent = d.best_match.sentence === '[full text]'
+      ? (d.all_results.find(r => r.is_watermarked && r.sentence !== '[full text]') || d.best_match).sentence
+      : d.best_match.sentence;
+    document.getElementById('crossref-match').textContent = matchSent;
+  } else {
+    ccCard.style.display = 'none';
+  }
+
+  // ── Layer breakdown ─────────────────────────────────────────────────────
+  if (d.best_match && d.best_match.layers) {
+    document.getElementById('layer-card').style.display = 'block';
+    const LAYER_INFO = [
+      { key:'swan_direct',  label:'L1 SWAN Direct',    weight:28 },
+      { key:'concept',      label:'L2 Concept Recall', weight:18 },
+      { key:'ngram',        label:'L3 N-gram Hash',    weight:17 },
+      { key:'tfidf_cosine', label:'L4 TF-IDF Cosine',  weight:15 },
+      { key:'structural',   label:'L5 Structural',     weight: 7 },
+      { key:'topic',        label:'L6 Topic Recall',   weight:15 },
+    ];
+    const bars = document.getElementById('layer-bars');
+    bars.innerHTML = '';
+    LAYER_INFO.forEach(({ key, label, weight }) => {
+      const lv = d.best_match.layers[key] || 0;
+      const lp = Math.round(lv * 100);
+      const color = layerColor(lv);
+      bars.innerHTML += `
+        <div style="display:grid;grid-template-columns:160px 1fr 38px 46px;gap:10px;align-items:center;">
+          <span style="font-size:12px;color:var(--text2);">${label}</span>
+          <div style="height:5px;background:var(--bg3);border-radius:3px;overflow:hidden;">
+            <div style="height:100%;border-radius:3px;background:${color};width:${lp}%;transition:width .5s;"></div>
+          </div>
+          <span style="font-size:12px;color:${color};font-weight:500;">${lp}%</span>
+          <span style="font-size:10px;color:var(--text3);">wt ${weight}%</span>
+        </div>`;
+    });
+  }
+
+  // ── All sentences table ─────────────────────────────────────────────────
+  const rows = document.getElementById('det-rows');
+  rows.innerHTML = '';
+  d.all_results.forEach((r, i) => {
+    const c = Math.round(r.confidence * 100);
+    const isBest = r.sentence === d.best_match?.sentence;
+    const color = r.is_watermarked ? 'var(--green)' : c > 22 ? 'var(--yellow)' : 'var(--text3)';
+    const badge = r.is_watermarked
+      ? '<span class="badge badge-green">detected</span>'
+      : c > 22
+        ? '<span class="badge badge-yellow">possible</span>'
+        : '<span class="badge" style="background:var(--bg3);color:var(--text3);">clean</span>';
+    rows.innerHTML += `
+      <div class="score-row" style="${isBest ? 'background:rgba(91,110,245,.05);margin:0 -4px;padding:7px 4px;border-radius:4px;' : ''}">
+        <span class="score-idx">${i+1}</span>
+        <span class="score-text" style="color:${r.is_watermarked?'var(--text)':'var(--text2)'};${isBest?'font-weight:500;':''}">${r.sentence}</span>
+        <div class="score-bar-wrap">
+          <div class="score-bar-bg">
+            <div class="score-bar-fill" style="width:${c}%;background:${color}"></div>
+          </div>
+          <span class="score-pct" style="color:${color}">${c}%</span>
+          ${badge}
+        </div>
+      </div>`;
+  });
+}
+
+document.getElementById('det-key').addEventListener('input', checkFPStatus);
+checkFPStatus();
+</script>
+{% endblock %}
